@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>龙策量化 · 短线策略复盘与分析系统</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+  <style>
+    body { background-color: #0b1120; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .glass-panel { background: #131c31; border: 1px solid #1e293b; }
+    .table-wrap { overflow-x: auto; max-height: 540px; }
+    table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
+    th { position: sticky; top: 0; background: #1a253c; color: #94a3b8; font-weight: 600; padding: 10px 10px; border-bottom: 1px solid #334155; white-space: nowrap; z-index: 10; }
+    td { padding: 7px 10px; border-bottom: 1px solid #1e293b; white-space: nowrap; }
+    tr:hover td { background-color: rgba(59, 130, 246, 0.08); }
+    .edit-input { background: #0f172a; border: 1px solid #334155; color: #f8fafc; border-radius: 4px; padding: 3px 6px; width: 82px; font-size: 12px; }
+    .edit-input:focus { outline: none; border-color: #3b82f6; }
+    .edit-text { width: 105px; }
+    .formula-cell { color: #94a3b8; font-variant-numeric: tabular-nums; }
+    .pos { color: #f87171 !important; font-weight: 600; }
+    .neg { color: #34d399 !important; font-weight: 600; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 顶部通栏导航 -->
+  <header class="bg-slate-900/95 border-b border-slate-800 px-6 py-3 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white shadow-lg shadow-blue-500/30">龙</div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-base font-bold text-white tracking-wide">龙策量化 · 短线策略复盘管理系统</h1>
+          <span id="currentStratBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/30">竞价寻龙（①）</span>
+        </div>
+        <p class="text-xs text-slate-400">全自动 24 列复盘公式引擎 · 竞价区间与连板高度动态联动分析</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2.5">
+      <span id="saveToast" class="text-xs px-3 py-1.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">✅ 数据已自动保存本地</span>
+      <input type="file" id="excelFileInput" accept=".xlsx,.xls" class="hidden" onchange="handleImportExcel(event)" />
+      <button onclick="document.getElementById('excelFileInput').click()" class="text-xs px-3.5 py-1.5 rounded-md bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 border border-blue-500/40 font-medium transition">
+        📥 导入Excel恢复/同步
+      </button>
+      <button onclick="exportExcel()" class="text-xs px-3.5 py-1.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/40 font-medium transition">
+        📤 导出Excel备份
+      </button>
+    </div>
+  </header>
+
+  <div class="flex flex-1 overflow-hidden">
+    <!-- 左侧可扩展策略模块导航栏 -->
+    <aside class="w-64 bg-slate-900/70 border-r border-slate-800 p-4 flex flex-col justify-between shrink-0">
+      <div>
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">🧭 策略战法模块</span>
+          <button onclick="openNewStrategyModal()" class="text-xs text-blue-400 hover:text-blue-300 font-medium">+ 新增策略</button>
+        </div>
+        <div id="strategyList" class="space-y-1.5 mb-6"></div>
+
+        <div class="border-t border-slate-800 pt-4 space-y-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-2">🧩 表格与数据管理</span>
+          <button onclick="addCustomColumn()" class="w-full text-left text-xs px-3 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/80 transition">
+            + 追加自定义指标列
+          </button>
+          <button onclick="openAddStockModal()" class="w-full text-center text-xs px-3 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold shadow-md shadow-blue-600/20 transition">
+            + 录入新复盘股票
+          </button>
+        </div>
+      </div>
+
+      <div class="text-xs text-slate-400 border-t border-slate-800 pt-3 space-y-1.5 leading-relaxed">
+        <div class="text-slate-300 font-semibold">💡 升级与共享规范：</div>
+        <div>1. 每次修改网页代码前，先点右上角 <b>导出Excel</b> 备份。</div>
+        <div>2. 网页更新后点 <b>导入Excel</b> 即可无缝还原全部策略与数据。</div>
+      </div>
+    </aside>
+
+    <!-- 主工作区 -->
+    <main class="flex-1 p-5 overflow-y-auto space-y-5">
+      <!-- 策略规则卡片 -->
+      <div class="glass-panel rounded-xl px-4 py-3 flex items-center justify-between gap-4">
+        <div class="text-xs text-slate-300 leading-relaxed">
+          <span class="text-blue-400 font-semibold">📌 选股条件备注：</span>
+          <span id="strategyRulesText">加载中...</span>
+        </div>
+        <div class="text-xs text-slate-400 shrink-0">当前策略样本：<b id="totalCountText" class="text-white text-sm">0</b> 只</div>
+      </div>
+
+      <!-- 4项核心KPI -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="glass-panel rounded-xl p-4">
+          <div class="text-xs text-slate-400 mb-1">可买成交率</div>
+          <div id="kpiBuyRate" class="text-2xl font-bold text-white">0.0%</div>
+        </div>
+        <div class="glass-panel rounded-xl p-4">
+          <div class="text-xs text-slate-400 mb-1">当日封板涨停率</div>
+          <div id="kpiZtRate" class="text-2xl font-bold text-blue-400">0.0%</div>
+        </div>
+        <div class="glass-panel rounded-xl p-4">
+          <div class="text-xs text-slate-400 mb-1">平均次日最高盈</div>
+          <div id="kpiNextHigh" class="text-2xl font-bold text-red-400">+0.00%</div>
+        </div>
+        <div class="glass-panel rounded-xl p-4">
+          <div class="text-xs text-slate-400 mb-1">平均次日收盘盈亏</div>
+          <div id="kpiNextClose" class="text-2xl font-bold text-emerald-400">+0.00%</div>
+        </div>
+      </div>
+
+      <!-- 选项卡切换 -->
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-2">
+        <div class="flex gap-2">
+          <button id="tabBtnTable" onclick="switchTab('table')" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white">📋 复盘明细台账（支持在线直接修改）</button>
+          <button id="tabBtnAnalysis" onclick="switchTab('analysis')" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">📊 自动规律《分析表》与图表</button>
+        </div>
+        <div id="tableFilterBar" class="flex items-center gap-2">
+          <input id="searchInput" oninput="renderMainTable()" type="text" placeholder="🔍 搜索股票名/备注..." class="bg-slate-900 border border-slate-700 rounded-md px-2.5 py-1 text-xs text-white w-44 focus:outline-none focus:border-blue-500" />
+          <select id="filterBuy" onchange="renderMainTable()" class="bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-xs text-slate-300">
+            <option value="ALL">全部可买状态</option>
+            <option value="可买">仅看可买</option>
+            <option value="不可买">不可买</option>
+          </select>
+          <select id="filterZt" onchange="renderMainTable()" class="bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-xs text-slate-300">
+            <option value="ALL">全部涨停状态</option>
+            <option value="涨停">涨停</option>
+            <option value="炸板">炸板</option>
+            <option value="未涨停">未涨停</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 视图 1：明细台账 -->
+      <div id="viewTable" class="glass-panel rounded-xl overflow-hidden">
+        <div class="table-wrap">
+          <table>
+            <thead id="mainTableHead"></thead>
+            <tbody id="mainTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 视图 2：自动规律分析表与图表 -->
+      <div id="viewAnalysis" class="hidden space-y-5">
+        <div class="glass-panel rounded-xl p-4">
+          <h3 class="text-sm font-bold text-white mb-3">1️⃣ 竞价涨幅区间规律统计（2% ~ 8%）</h3>
+          <div class="overflow-x-auto mb-4">
+            <table>
+              <thead>
+                <tr>
+                  <th>竞价区间</th><th>样本数</th><th>可买概率</th><th>当日涨停概率</th><th>平均次日最高涨跌幅</th><th>次日涨停概率(>9.8%)</th><th>平均次日日内最高涨幅</th>
+                </tr>
+              </thead>
+              <tbody id="analysisBodyA"></tbody>
+            </table>
+          </div>
+          <div class="h-64"><canvas id="chartA"></canvas></div>
+        </div>
+
+        <div class="glass-panel rounded-xl p-4">
+          <h3 class="text-sm font-bold text-white mb-3">2️⃣ 连板高度接力胜率统计（1板 ~ 6板+）</h3>
+          <div class="overflow-x-auto mb-4">
+            <table>
+              <thead>
+                <tr>
+                  <th>连板高度</th><th>样本数</th><th>可买概率</th><th>当日涨停概率</th><th>平均次日最高涨跌幅</th><th>次日涨停概率(>9.8%)</th><th>平均次日日内最高涨幅</th>
+                </tr>
+              </thead>
+              <tbody id="analysisBodyB"></tbody>
+            </table>
+          </div>
+          <div class="h-64"><canvas id="chartB"></canvas></div>
+        </div>
+
+        <div class="glass-panel rounded-xl p-4 text-xs text-slate-300">
+          📌 <b class="text-blue-400">当日未涨停次日表现统计：</b> 在当日未封死涨停的样本中，次日日内最高平均涨跌幅为 <b id="nonZtAvgText" class="text-white text-sm">0.00%</b>。
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 弹窗：录入新股票 -->
+  <div id="addStockModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center z-50 p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-xl max-w-2xl w-full p-5 space-y-4">
+      <h3 class="text-base font-bold text-white">➕ 录入新复盘股票</h3>
+      <div class="grid grid-cols-3 gap-3 text-xs">
+        <div><label class="text-slate-400 block mb-1">日期</label><input id="f_date" type="date" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white" /></div>
+        <div><label class="text-slate-400 block mb-1">股票名称 *</label><input id="f_name" type="text" placeholder="如：闽发铝业" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white" /></div>
+        <div><label class="text-slate-400 block mb-1">板数</label><input id="f_boards" type="number" value="1" min="1" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white" /></div>
+        <div><label class="text-slate-400 block mb-1">昨日收盘价 *</label><input id="f_yClose" type="number" step="0.01" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white" /></div>
+        <div><label class="text-slate-400 block mb-1">开盘价 *</label><input id="f_open" type="number" step="0.01" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white" /></div>
+        <div><label class="text-slate-400 block mb-1">当日最低价</label><input id="f_low" type="number" step="0.01" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white" /></div>
+        <div><label class="text-slate-400 block mb-1">收盘价</label><input id="f_close" type="number" step="0.01" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white" /></div>
+        <div><label class="text-slate-400 block mb-1">是否可买</label><select id="f_buyable" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white"><option value="可买">可买</option><option value="不可买">不可买</option></select></div>
+        <div><label class="text-slate-400 block mb-1">当日涨停？</label><select id="f_limitUp" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white"><option value="涨停">涨停</option><option value="炸板">炸板</option><option value="未涨停">未涨停</option></select></div>
+        <div><label class="text-slate-400 block mb-1">次日最高价</label><input id="f_nextHigh" type="number" step="0.01" value="0" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white" /></div>
+        <div><label class="text-slate-400 block mb-1">次日最低价</label><input id="f_nextLow" type="number" step="0.01" value="0" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white" /></div>
+        <div><label class="text-slate-400 block mb-1">次日收盘价</label><input id="f_nextClose" type="number" step="0.01" value="0" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white" /></div>
+        <div class="col-span-3"><label class="text-slate-400 block mb-1">备注形态</label><input id="f_note" type="text" placeholder="如：高位反包 / 放量首板" class="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-white" /></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('addStockModal')" class="px-3 py-1.5 rounded-lg text-xs bg-slate-800 text-slate-300">取消</button>
+        <button onclick="submitNewStock()" class="px-4 py-1.5 rounded-lg text-xs bg-blue-600 text-white font-semibold">确认录入并保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：新增策略 -->
+  <div id="newStratModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center z-50 p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-xl max-w-md w-full p-5 space-y-4">
+      <h3 class="text-base font-bold text-white">➕ 添加新策略模块</h3>
+      <input id="s_name" type="text" placeholder="策略名称，例如：首板反包（②）" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+      <textarea id="s_rules" rows="3" placeholder="输入选股条件说明..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"></textarea>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('newStratModal')" class="px-3 py-1.5 rounded-lg text-xs bg-slate-800 text-slate-300">取消</button>
+        <button onclick="submitNewStrategy()" class="px-4 py-1.5 rounded-lg text-xs bg-blue-600 text-white font-semibold">确认添加</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const STORAGE_KEY_STRATS = "dq_v2_strategies";
+  const STORAGE_KEY_STOCKS = "dq_v2_stocks";
+
+  let strategies = [];
+  let allStocks = [];
+  let currentStrategyId = "jjxl_1";
+  let chartAInstance = null;
+  let chartBInstance = null;
+
+  function init() {
+    document.getElementById("f_date").value = new Date().toISOString().slice(0, 10);
+    strategies = JSON.parse(localStorage.getItem(STORAGE_KEY_STRATS) || "null") || [{
+      id: "jjxl_1",
+      name: "竞价寻龙（①）",
+      rules: "沪深主板。今日换手率>8%且涨停，收盘市值30亿-500亿；昨日竞价成交金额>3000万且竞价涨幅3%-8%，集合竞价换手率>0.4%，竞昨成交比>=3，非ST非退市。",
+      custom_cols: []
+    }];
+    allStocks = JSON.parse(localStorage.getItem(STORAGE_KEY_STOCKS) || "[]");
+    if (!strategies.find(s => s.id === currentStrategyId)) {
+      currentStrategyId = strategies[0].id;
+    }
+    renderSidebar();
+    renderAll();
+  }
+
+  function persistData(msg = "✅ 已自动保存本地") {
+    localStorage.setItem(STORAGE_KEY_STRATS, JSON.stringify(strategies));
+    localStorage.setItem(STORAGE_KEY_STOCKS, JSON.stringify(allStocks));
+    const toast = document.getElementById("saveToast");
+    toast.textContent = msg;
+  }
+
+  function renderSidebar() {
+    const list = document.getElementById("strategyList");
+    list.innerHTML = strategies.map(s => {
+      const active = s.id === currentStrategyId;
+      return `<button onclick="selectStrategy('${s.id}')" class="w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition ${active ? 'bg-blue-600/20 text-blue-400 border border-blue-500/40' : 'text-slate-300 hover:bg-slate-800'}">${s.name}</button>`;
+    }).join("");
+    const cur = strategies.find(s => s.id === currentStrategyId);
+    document.getElementById("currentStratBadge").textContent = cur ? cur.name : "";
+    document.getElementById("strategyRulesText").textContent = cur ? (cur.rules || "暂无备注") : "";
+  }
+
+  function selectStrategy(id) {
+    currentStrategyId = id;
+    renderSidebar();
+    renderAll();
+  }
+
+  function getCurrentStocks() {
+    return allStocks.filter(s => s.strategy_id === currentStrategyId);
+  }
+
+  function calcRow(r) {
+    const yc = Number(r.yClose) || 0;
+    const op = Number(r.open) || 0;
+    const lw = Number(r.low) || 0;
+    const cl = Number(r.close) || 0;
+    const nh = Number(r.nextHigh) || 0;
+    const nl = Number(r.nextLow) || 0;
+    const nc = Number(r.nextClose) || 0;
+
+    const openPct = yc > 0 ? ((op - yc) / yc) * 100 : 0;
+    const avgBase = (yc > 0 && op > 0) ? (yc + op) / 2 : 0;
+    const minPct = yc > 0 ? ((lw - yc) / yc) * 100 : 0;
+    const buyPrice = avgBase;
+    const closePnl = (buyPrice > 0 && cl > 0) ? ((cl - buyPrice) / buyPrice) * 100 : 0;
+
+    const hasNext = nh > 0 && cl > 0 && buyPrice > 0;
+    const nextDayHighPct = hasNext ? ((nh - cl) / cl) * 100 : null;
+    const nextDayLowPct = (nl > 0 && cl > 0) ? ((nl - cl) / cl) * 100 : null;
+    const nextDayClosePct = (nc > 0 && cl > 0) ? ((nc - cl) / cl) * 100 : null;
+
+    const nextBuyHighPnl = hasNext ? ((nh - buyPrice) / buyPrice) * 100 : null;
+    const nextBuyClosePnl = (nc > 0 && buyPrice > 0) ? ((nc - buyPrice) / buyPrice) * 100 : null;
+    const nextBuyLowPnl = (nl > 0 && buyPrice > 0) ? ((nl - buyPrice) / buyPrice) * 100 : null;
+
+    return {
+      ...r, openPct, avgBase, minPct, buyPrice, closePnl,
+      nextDayHighPct, nextDayLowPct, nextDayClosePct,
+      nextBuyHighPnl, nextBuyClosePnl, nextBuyLowPnl
+    };
+  }
+
+  function fmtPct(v) {
+    if (v === null || v === undefined || isNaN(v)) return `<span class="text-slate-600">-</span>`;
+    const cls = v > 0 ? "pos" : (v < 0 ? "neg" : "formula-cell");
+    return `<span class="${cls}">${v > 0 ? "+" : ""}${v.toFixed(2)}%</span>`;
+  }
+
+  function renderAll() {
+    renderMainTable();
+    renderKPIAndAnalysis();
+  }
+
+  function renderMainTable() {
+    const curStrat = strategies.find(s => s.id === currentStrategyId);
+    const customCols = curStrat?.custom_cols || [];
+    const kw = document.getElementById("searchInput").value.trim();
+    const fBuy = document.getElementById("filterBuy").value;
+    const fZt = document.getElementById("filterZt").value;
+
+    const baseHeaders = [
+      "日期", "备注", "名称", "板数", "昨日收盘价", "开盘价", "开盘涨幅", "平均基准价",
+      "当日最低价", "当日最小涨跌幅", "是否可买", "买入价", "收盘价", "收盘盈亏", "当日涨停？",
+      "次日最高价", "次日当日最高盈", "次日最低价", "次日最大亏幅", "次日收盘价", "次日收盘涨幅",
+      "次日最高盈", "次日收盘价盈亏", "次日最高亏损", ...customCols, "操作"
+    ];
+    document.getElementById("mainTableHead").innerHTML = `<tr>${baseHeaders.map(h => `<th>${h}</th>`).join("")}</tr>`;
+
+    const filtered = getCurrentStocks().map(calcRow).filter(r => {
+      if (kw && !(r.name || "").includes(kw) && !(r.note || "").includes(kw)) return false;
+      if (fBuy !== "ALL" && r.buyable !== fBuy) return false;
+      if (fZt !== "ALL" && r.limitUp !== fZt) return false;
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      document.getElementById("mainTableBody").innerHTML = `<tr><td colspan="${baseHeaders.length}" class="text-center py-10 text-slate-500">当前策略暂无股票数据，可点击左侧「+ 录入新复盘股票」或右上角「📥 导入Excel恢复/同步」</td></tr>`;
+      return;
+    }
+
+    document.getElementById("mainTableBody").innerHTML = filtered.map(r => {
+      const cdict = r.custom_dict || {};
+      const customTds = customCols.map(c => `<td><input class="edit-input edit-text" value="${cdict[c] || ""}" onchange="onCustomCellChange(${r.id}, '${c}', this.value)" /></td>`).join("");
+      return `<tr>
+        <td><input type="date" class="edit-input edit-text" value="${r.date || ""}" onchange="onCellChange(${r.id}, 'date', this.value)" /></td>
+        <td><input class="edit-input edit-text" value="${r.note || ""}" onchange="onCellChange(${r.id}, 'note', this.value)" /></td>
+        <td><input class="edit-input edit-text font-semibold text-white" value="${r.name || ""}" onchange="onCellChange(${r.id}, 'name', this.value)" /></td>
+        <td><input type="number" class="edit-input" style="width:55px" value="${r.boards}" onchange="onCellChange(${r.id}, 'boards', Number(this.value))" /></td>
+        <td><input type="number" step="0.01" class="edit-input" value="${r.yClose}" onchange="onCellChange(${r.id}, 'yClose', Number(this.value))" /></td>
+        <td><input type="number" step="0.01" class="edit-input" value="${r.open}" onchange="onCellChange(${r.id}, 'open', Number(this.value))" /></td>
+        <td>${fmtPct(r.openPct)}</td>
+        <td class="formula-cell">${r.avgBase.toFixed(3)}</td>
+        <td><input type="number" step="0.01" class="edit-input" value="${r.low}" onchange="onCellChange(${r.id}, 'low', Number(this.value))" /></td>
+        <td>${fmtPct(r.minPct)}</td>
+        <td>
+          <select class="edit-input" onchange="onCellChange(${r.id}, 'buyable', this.value)">
+            <option value="可买" ${r.buyable === "可买" ? "selected" : ""}>可买</option>
+            <option value="不可买" ${r.buyable === "不可买" ? "selected" : ""}>不可买</option>
+          </select>
+        </td>
+        <td class="formula-cell">${r.buyPrice.toFixed(3)}</td>
+        <td><input type="number" step="0.01" class="edit-input" value="${r.close}" onchange="onCellChange(${r.id}, 'close', Number(this.value))" /></td>
+        <td>${fmtPct(r.closePnl)}</td>
+        <td>
+          <select class="edit-input" onchange="onCellChange(${r.id}, 'limitUp', this.value)">
+            <option value="涨停" ${r.limitUp === "涨停" ? "selected" : ""}>涨停</option>
+            <option value="炸板" ${r.limitUp === "炸板" ? "selected" : ""}>炸板</option>
+            <option value="未涨停" ${r.limitUp === "未涨停" ? "selected" : ""}>未涨停</option>
+          </select>
+        </td>
+        <td><input type="number" step="0.01" class="edit-input" value="${r.nextHigh}" onchange="onCellChange(${r.id}, 'nextHigh', Number(this.value))" /></td>
+        <td>${fmtPct(r.nextDayHighPct)}</td>
+        <td><input type="number" step="0.01" class="edit-input" value="${r.nextLow}" onchange="onCellChange(${r.id}, 'nextLow', Number(this.value))" /></td>
+        <td>${fmtPct(r.nextDayLowPct)}</td>
+        <td><input type="number" step="0.01" class="edit-input" value="${r.nextClose}" onchange="onCellChange(${r.id}, 'nextClose', Number(this.value))" /></td>
+        <td>${fmtPct(r.nextDayClosePct)}</td>
+        <td>${fmtPct(r.nextBuyHighPnl)}</td>
+        <td>${fmtPct(r.nextBuyClosePnl)}</td>
+        <td>${fmtPct(r.nextBuyLowPnl)}</td>
+        ${customTds}
+        <td><button onclick="deleteRow(${r.id})" class="text-xs text-slate-500 hover:text-red-400">删除</button></td>
+      </tr>`;
+    }).join("");
+  }
+
+  function onCellChange(id, field, value) {
+    const target = allStocks.find(s => s.id === id);
+    if (!target) return;
+    target[field] = value;
+    persistData("✅ 修改已实时保存");
+    renderAll();
+  }
+
+  function onCustomCellChange(id, col, value) {
+    const target = allStocks.find(s => s.id === id);
+    if (!target) return;
+    target.custom_dict = target.custom_dict || {};
+    target.custom_dict[col] = value;
+    persistData("✅ 自定义列已保存");
+  }
+
+  function deleteRow(id) {
+    if (!confirm("确认删除该条记录？")) return;
+    allStocks = allStocks.filter(s => s.id !== id);
+    persistData("🗑️ 记录已删除");
+    renderAll();
+  }
+
+  function renderKPIAndAnalysis() {
+    const computed = getCurrentStocks().map(calcRow);
+    document.getElementById("totalCountText").textContent = computed.length;
+    if (computed.length === 0) {
+      document.getElementById("kpiBuyRate").textContent = "0.0%";
+      document.getElementById("kpiZtRate").textContent = "0.0%";
+      document.getElementById("kpiNextHigh").textContent = "+0.00%";
+      document.getElementById("kpiNextClose").textContent = "+0.00%";
+      document.getElementById("analysisBodyA").innerHTML = "";
+      document.getElementById("analysisBodyB").innerHTML = "";
+      return;
+    }
+
+    const buyRate = (computed.filter(r => r.buyable === "可买").length / computed.length) * 100;
+    const ztRate = (computed.filter(r => r.limitUp === "涨停").length / computed.length) * 100;
+    const validNext = computed.filter(r => r.nextBuyHighPnl !== null);
+    const avgNextHigh = validNext.length ? validNext.reduce((a, b) => a + b.nextBuyHighPnl, 0) / validNext.length : 0;
+    const avgNextClose = validNext.length ? validNext.reduce((a, b) => a + (b.nextBuyClosePnl || 0), 0) / validNext.length : 0;
+
+    document.getElementById("kpiBuyRate").textContent = `${buyRate.toFixed(1)}%`;
+    document.getElementById("kpiZtRate").textContent = `${ztRate.toFixed(1)}%`;
+    document.getElementById("kpiNextHigh").textContent = `${avgNextHigh >= 0 ? "+" : ""}${avgNextHigh.toFixed(2)}%`;
+    document.getElementById("kpiNextClose").textContent = `${avgNextClose >= 0 ? "+" : ""}${avgNextClose.toFixed(2)}%`;
+
+    const ranges = [[2,3],[3,4],[4,5],[5,6],[6,7],[7,8]];
+    const statsA = ranges.map(([lo, hi]) => {
+      const sub = computed.filter(r => r.openPct >= lo && r.openPct < hi);
+      return summarizeGroup(`${lo}% ~ ${hi}%`, sub);
+    });
+    document.getElementById("analysisBodyA").innerHTML = statsA.map(renderStatRow).join("");
+
+    const statsB = [1,2,3,4,5,6].map(b => {
+      const sub = b < 6 ? computed.filter(r => r.boards === b) : computed.filter(r => r.boards >= 6);
+      return summarizeGroup(b < 6 ? `${b}板` : "6板及以上", sub);
+    });
+    document.getElementById("analysisBodyB").innerHTML = statsB.map(renderStatRow).join("");
+
+    const nonZt = computed.filter(r => r.limitUp !== "涨停" && r.nextDayHighPct !== null);
+    const nonZtAvg = nonZt.length ? nonZt.reduce((a, b) => a + b.nextDayHighPct, 0) / nonZt.length : 0;
+    document.getElementById("nonZtAvgText").textContent = `${nonZtAvg >= 0 ? "+" : ""}${nonZtAvg.toFixed(2)}%`;
+
+    drawCharts(statsA, statsB);
+  }
+
+  function summarizeGroup(label, sub) {
+    const cnt = sub.length;
+    if (!cnt) return { label, cnt: 0, buyP: 0, ztP: 0, avgNH: 0, nextZtP: 0, avgIDH: 0 };
+    const buyP = (sub.filter(r => r.buyable === "可买").length / cnt) * 100;
+    const ztP = (sub.filter(r => r.limitUp === "涨停").length / cnt) * 100;
+    const vn = sub.filter(r => r.nextBuyHighPnl !== null);
+    const avgNH = vn.length ? vn.reduce((a, b) => a + b.nextBuyHighPnl, 0) / vn.length : 0;
+    const nextZtP = (sub.filter(r => (r.nextDayClosePct || 0) > 9.8).length / cnt) * 100;
+    const avgIDH = vn.length ? vn.reduce((a, b) => a + (b.nextDayHighPct || 0), 0) / vn.length : 0;
+    return { label, cnt, buyP, ztP, avgNH, nextZtP, avgIDH };
+  }
+
+  function renderStatRow(s) {
+    return `<tr>
+      <td class="font-semibold text-white">${s.label}</td>
+      <td>${s.cnt}</td>
+      <td>${s.buyP.toFixed(2)}%</td>
+      <td class="text-blue-400 font-semibold">${s.ztP.toFixed(2)}%</td>
+      <td>${fmtPct(s.avgNH)}</td>
+      <td class="text-amber-400">${s.nextZtP.toFixed(2)}%</td>
+      <td>${fmtPct(s.avgIDH)}</td>
+    </tr>`;
+  }
+
+  function drawCharts(statsA, statsB) {
+    if (chartAInstance) chartAInstance.destroy();
+    chartAInstance = new Chart(document.getElementById("chartA"), {
+      type: "bar",
+      data: {
+        labels: statsA.map(s => s.label),
+        datasets: [
+          { label: "平均次日最高涨跌幅(%)", data: statsA.map(s => s.avgNH.toFixed(2)), backgroundColor: "rgba(239, 68, 68, 0.7)" },
+          { label: "当日涨停概率(%)", data: statsA.map(s => s.ztP.toFixed(2)), type: "line", borderColor: "#3b82f6", tension: 0.3 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#cbd5e1" } } }, scales: { x: { ticks: { color: "#94a3b8" } }, y: { ticks: { color: "#94a3b8" } } } }
+    });
+
+    if (chartBInstance) chartBInstance.destroy();
+    chartBInstance = new Chart(document.getElementById("chartB"), {
+      type: "bar",
+      data: {
+        labels: statsB.map(s => s.label),
+        datasets: [
+          { label: "平均次日最高涨跌幅(%)", data: statsB.map(s => s.avgNH.toFixed(2)), backgroundColor: "rgba(245, 158, 11, 0.7)" },
+          { label: "次日涨停概率(%)", data: statsB.map(s => s.nextZtP.toFixed(2)), type: "line", borderColor: "#10b981", tension: 0.3 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#cbd5e1" } } }, scales: { x: { ticks: { color: "#94a3b8" } }, y: { ticks: { color: "#94a3b8" } } } }
+    });
+  }
+
+  function switchTab(tab) {
+    const isTable = tab === "table";
+    document.getElementById("viewTable").classList.toggle("hidden", !isTable);
+    document.getElementById("viewAnalysis").classList.toggle("hidden", isTable);
+    document.getElementById("tableFilterBar").classList.toggle("hidden", !isTable);
+    document.getElementById("tabBtnTable").className = isTable ? "px-4 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white" : "px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300";
+    document.getElementById("tabBtnAnalysis").className = !isTable ? "px-4 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white" : "px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300";
+  }
+
+  function openAddStockModal() { document.getElementById("addStockModal").style.display = "flex"; }
+  function openNewStrategyModal() { document.getElementById("newStratModal").style.display = "flex"; }
+  function closeModal(id) { document.getElementById(id).style.display = "none"; }
+
+  function submitNewStock() {
+    const name = document.getElementById("f_name").value.trim();
+    const yClose = Number(document.getElementById("f_yClose").value);
+    if (!name || yClose <= 0) return alert("请填写股票名称和昨日收盘价！");
+    const payload = {
+      id: Date.now(),
+      strategy_id: currentStrategyId,
+      date: document.getElementById("f_date").value,
+      note: document.getElementById("f_note").value.trim(),
+      name,
+      boards: Number(document.getElementById("f_boards").value) || 1,
+      yClose,
+      open: Number(document.getElementById("f_open").value) || 0,
+      low: Number(document.getElementById("f_low").value) || 0,
+      buyable: document.getElementById("f_buyable").value,
+      close: Number(document.getElementById("f_close").value) || 0,
+      limitUp: document.getElementById("f_limitUp").value,
+      nextHigh: Number(document.getElementById("f_nextHigh").value) || 0,
+      nextLow: Number(document.getElementById("f_nextLow").value) || 0,
+      nextClose: Number(document.getElementById("f_nextClose").value) || 0,
+      custom_dict: {}
+    };
+    allStocks.push(payload);
+    persistData("✅ 新股票已录入并保存");
+    closeModal("addStockModal");
+    renderAll();
+  }
+
+  function submitNewStrategy() {
+    const name = document.getElementById("s_name").value.trim();
+    const rules = document.getElementById("s_rules").value.trim();
+    if (!name) return alert("请输入策略名称");
+    const newS = { id: `strat_${Date.now()}`, name, rules, custom_cols: [] };
+    strategies.push(newS);
+    persistData("✅ 新策略模块已创建");
+    closeModal("newStratModal");
+    selectStrategy(newS.id);
+  }
+
+  function addCustomColumn() {
+    const col = prompt("请输入要追加的新字段名称（例如：封单金额 / 题材概念）：");
+    if (!col || !col.trim()) return;
+    const c = col.trim();
+    const cur = strategies.find(s => s.id === currentStrategyId);
+    if (!cur.custom_cols.includes(c)) cur.custom_cols.push(c);
+    persistData(`✅ 已追加列：${c}`);
+    renderMainTable();
+  }
+
+  // ==========================================
+  // 完整多策略导出 Excel（支持升级前后无损迁移）
+  // ==========================================
+  function exportExcel() {
+    const wb = XLSX.utils.book_new();
+    // 1. 导出策略配置清单表（保留策略规则与自定义列结构）
+    const metaRows = strategies.map(s => ({
+      "策略ID": s.id,
+      "策略名称": s.name,
+      "选股条件备注": s.rules || "",
+      "自定义列JSON": JSON.stringify(s.custom_cols || [])
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(metaRows), "_策略配置元数据");
+
+    // 2. 导出每个策略对应的完整复盘明细（含全部基础字段、公式结果、自定义列）
+    strategies.forEach(s => {
+      const sStocks = allStocks.filter(x => x.strategy_id === s.id).map(calcRow);
+      const customCols = s.custom_cols || [];
+      const rows = sStocks.map(r => {
+        const baseObj = {
+          "日期": r.date,
+          "备注": r.note,
+          "名称": r.name,
+          "板数": r.boards,
+          "昨日收盘价": r.yClose,
+          "开盘价": r.open,
+          "开盘涨幅(%)": Number(r.openPct.toFixed(2)),
+          "平均基准价": Number(r.avgBase.toFixed(3)),
+          "当日最低价": r.low,
+          "当日最小涨跌幅(%)": Number(r.minPct.toFixed(2)),
+          "是否可买": r.buyable,
+          "买入价": Number(r.buyPrice.toFixed(3)),
+          "收盘价": r.close,
+          "收盘盈亏(%)": Number(r.closePnl.toFixed(2)),
+          "当日涨停？": r.limitUp,
+          "次日最高价": r.nextHigh,
+          "次日当日最高盈(%)": r.nextDayHighPct !== null ? Number(r.nextDayHighPct.toFixed(2)) : "",
+          "次日最低价": r.nextLow,
+          "次日最大亏幅(%)": r.nextDayLowPct !== null ? Number(r.nextDayLowPct.toFixed(2)) : "",
+          "次日收盘价": r.nextClose,
+          "次日收盘涨幅(%)": r.nextDayClosePct !== null ? Number(r.nextDayClosePct.toFixed(2)) : "",
+          "次日最高盈(%)": r.nextBuyHighPnl !== null ? Number(r.nextBuyHighPnl.toFixed(2)) : "",
+          "次日收盘价盈亏(%)": r.nextBuyClosePnl !== null ? Number(r.nextBuyClosePnl.toFixed(2)) : "",
+          "次日最高亏损(%)": r.nextBuyLowPnl !== null ? Number(r.nextBuyLowPnl.toFixed(2)) : ""
+        };
+        const cdict = r.custom_dict || {};
+        customCols.forEach(col => { baseObj[col] = cdict[col] || ""; });
+        return baseObj;
+      });
+      // Excel Sheet 名称最长 31 字符且不能含特殊符号
+      const safeSheetName = s.name.replace(/[\\\/\?\*\[\]:]/g, "_").slice(0, 31);
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), safeSheetName);
+    });
+
+    XLSX.writeFile(wb, `龙策量化_全策略复盘备份_${new Date().toISOString().slice(0,10)}.xlsx`);
+  }
+
+  // ==========================================
+  // 一键导入 Excel（兼容原版《模式.xlsx》及本系统导出的备份文件）
+  // ==========================================
+  function handleImportExcel(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      try {
+        const data = new Uint8Array(e.target.result);
+        const wb = XLSX.read(data, { type: "array" });
+
+        // 情况 A：导入本系统导出的全量备份文件（含 _策略配置元数据）
+        if (wb.SheetNames.includes("_策略配置元数据")) {
+          const metaSheet = XLSX.utils.sheet_to_json(wb.Sheets["_策略配置元数据"]);
+          const importedStrats = [];
+          const importedStocks = [];
+          let idSeed = Date.now();
+
+          metaSheet.forEach(m => {
+            const sid = String(m["策略ID"] || `strat_${idSeed++}`);
+            const sname = String(m["策略名称"] || "未命名策略");
+            const rules = String(m["选股条件备注"] || "");
+            let customCols = [];
+            try { customCols = JSON.parse(m["自定义列JSON"] || "[]"); } catch (_) {}
+            importedStrats.push({ id: sid, name: sname, rules, custom_cols: customCols });
+
+            const safeSheetName = sname.replace(/[\\\/\?\*\[\]:]/g, "_").slice(0, 31);
+            if (wb.SheetNames.includes(safeSheetName)) {
+              const rows = XLSX.utils.sheet_to_json(wb.Sheets[safeSheetName]);
+              rows.forEach(r => {
+                if (!r["名称"] && !r["昨日收盘价"]) return;
+                const cdict = {};
+                customCols.forEach(col => { if (r[col] !== undefined) cdict[col] = String(r[col]); });
+                importedStocks.push({
+                  id: idSeed++,
+                  strategy_id: sid,
+                  date: formatExcelDate(r["日期"]),
+                  note: String(r["备注"] || ""),
+                  name: String(r["名称"] || ""),
+                  boards: Number(r["板数"]) || 1,
+                  yClose: Number(r["昨日收盘价"]) || 0,
+                  open: Number(r["开盘价"]) || 0,
+                  low: Number(r["当日最低价"]) || 0,
+                  buyable: r["是否可买"] === "不可买" ? "不可买" : "可买",
+                  close: Number(r["收盘价"]) || 0,
+                  limitUp: ["涨停", "炸板", "未涨停"].includes(r["当日涨停？"]) ? r["当日涨停？"] : "未涨停",
+                  nextHigh: Number(r["次日最高价"]) || 0,
+                  nextLow: Number(r["次日最低价"]) || 0,
+                  nextClose: Number(r["次日收盘价"]) || 0,
+                  custom_dict: cdict
+                });
+              });
+            }
+          });
+
+          if (importedStrats.length > 0) {
+            strategies = importedStrats;
+            allStocks = importedStocks;
+            currentStrategyId = strategies[0].id;
+            persistData(`✅ 已成功恢复 ${strategies.length} 个策略共 ${allStocks.length} 条记录`);
+            renderSidebar();
+            renderAll();
+            alert(`恢复成功！已加载 ${strategies.length} 个策略模块，共 ${allStocks.length} 条股票复盘记录。`);
+          }
+        } else {
+          // 情况 B：导入你的原始《模式.xlsx》或普通单表 Excel（追加到当前策略）
+          const targetSheetName = wb.SheetNames.includes("竞价寻龙（①）") ? "竞价寻龙（①）" : wb.SheetNames[0];
+          const ws = wb.Sheets[targetSheetName];
+          const rawMatrix = XLSX.utils.sheet_to_json(ws, { header: 1 });
+          let importedCount = 0;
+          let idSeed = Date.now();
+
+          // 自动识别表头所在行（兼容第1行或第3行表头）
+          let headerRowIdx = rawMatrix.findIndex(row => Array.isArray(row) && row.includes("名称") && row.includes("昨日收盘价"));
+          if (headerRowIdx === -1) headerRowIdx = 0;
+          const headers = rawMatrix[headerRowIdx] || [];
+          const colIdx = (colName) => headers.indexOf(colName);
+
+          for (let i = headerRowIdx + 1; i < rawMatrix.length; i++) {
+            const row = rawMatrix[i];
+            if (!Array.isArray(row)) continue;
+            const nameVal = row[colIdx("名称")];
+            const ycVal = Number(row[colIdx("昨日收盘价")]) || 0;
+            if (!nameVal && ycVal === 0) continue;
+
+            const limRaw = String(row[colIdx("当日涨停？")] || "").trim();
+            allStocks.push({
+              id: idSeed++,
+              strategy_id: currentStrategyId,
+              date: formatExcelDate(row[colIdx("日期")]),
+              note: String(row[colIdx("备注")] || "").trim(),
+              name: String(nameVal || "").trim(),
+              boards: Number(row[colIdx("板数")]) || 1,
+              yClose: ycVal,
+              open: Number(row[colIdx("开盘价")]) || 0,
+              low: Number(row[colIdx("当日最低价")]) || 0,
+              buyable: String(row[colIdx("是否可买")] || "").trim() === "不可买" ? "不可买" : "可买",
+              close: Number(row[colIdx("收盘价")]) || 0,
+              limitUp: ["涨停", "炸板"].includes(limRaw) ? limRaw : "未涨停",
+              nextHigh: Number(row[colIdx("次日最高价")]) || 0,
+              nextLow: Number(row[colIdx("次日最低价")]) || 0,
+              nextClose: Number(row[colIdx("次日收盘价")]) || 0,
+              custom_dict: {}
+            });
+            importedCount++;
+          }
+          persistData(`✅ 已从 Excel 导入 ${importedCount} 条股票`);
+          renderAll();
+          alert(`导入成功！已将 ${importedCount} 条股票数据导入当前策略。`);
+        }
+      } catch (err) {
+        alert("解析 Excel 失败，请确认文件格式为标准 .xlsx 表格：" + err.message);
+      }
+      event.target.value = "";
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  function formatExcelDate(val) {
+    if (!val) return new Date().toISOString().slice(0, 10);
+    if (typeof val === "number") {
+      const utcDays = Math.floor(val - 25569);
+      const d = new Date(utcDays * 86400 * 1000);
+      return d.toISOString().slice(0, 10);
+    }
+    return String(val).slice(0, 10);
+  }
+
+  init();
+</script>
+</body>
+</html>
